@@ -10,6 +10,11 @@ export type TranscriptFormat =
   | "vtt"
   | "json3";
 
+export type TranscriptionFormat = TranscriptFormat | "words";
+export type TranscriptionMode = "auto" | "native" | "generate";
+export type TranscriptionPlatform = "youtube" | "tiktok" | "instagram" | "twitter" | "facebook";
+export type TranscriptionStatus = "queued" | "running" | "succeeded" | "failed";
+
 export type TrackPolicy = "manual_first" | "asr_first" | "exact_only";
 
 /** `shorts` is in the OpenAPI spec. `movie` is in the docs. Both are accepted. */
@@ -310,10 +315,70 @@ export interface BalanceDailyQuota {
   resets_in_seconds: number;
 }
 
+export interface BalanceAITranscription {
+  minutes_total: number;
+  minutes_used: number;
+  minutes_remaining: number;
+}
+
 export interface BalanceResponse {
   tier: "free" | "paid" | string;
   credit_balance: number | null;
   daily_quota: BalanceDailyQuota | null;
+  ai_transcription?: BalanceAITranscription;
+}
+
+export interface TranscriptionSubmit {
+  id: string;
+  status: "queued" | "running" | string;
+  duration_seconds: number;
+  estimated_credits: number;
+  poll_url: string;
+  platform: TranscriptionPlatform | string;
+  mode: TranscriptionMode | string;
+  video_id: string;
+  title?: string;
+  has_thumbnail?: boolean;
+}
+
+export interface TranscriptionError {
+  code?: string;
+  message?: string;
+  retryable?: boolean;
+}
+
+export interface TranscriptionResult {
+  source?: "native" | "ai" | string;
+  track_kind?: "native" | "ai" | string;
+  language?: string;
+  billed_minutes?: number;
+  no_speech?: boolean;
+  content?: string;
+  segments?: Segment[];
+  events?: Record<string, unknown>[];
+  [key: string]: unknown;
+}
+
+export interface TranscriptionJob {
+  id: string;
+  status: TranscriptionStatus | string;
+  video_id: string;
+  credits_charged: number;
+  platform: TranscriptionPlatform | string;
+  mode: TranscriptionMode | string;
+  title?: string;
+  has_thumbnail?: boolean;
+  duration_seconds?: number;
+  error?: TranscriptionError | null;
+  result?: TranscriptionResult | null;
+}
+
+export interface TranscriptionAllowance {
+  unlimited: boolean;
+  allowance_minutes_remaining: number | null;
+  allowance_minutes_total: number | null;
+  balance_credits: number;
+  credits_per_minute: number;
 }
 
 export interface BatchTask {

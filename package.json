@@ -1,10 +1,15 @@
 {
   "name": "@ytapi/sdk",
-  "version": "0.4.0",
-  "description": "JavaScript/TypeScript client for YTAPI: YouTube transcripts, video details, comments, search, channels and playlists.",
+  "version": "0.5.0",
+  "description": "JavaScript/TypeScript client for YTAPI: transcripts and AI transcription for YouTube, TikTok, Instagram, X and Facebook, plus YouTube comments, search, channels and playlists.",
   "keywords": [
     "youtube",
+    "tiktok",
+    "instagram",
+    "twitter",
+    "facebook",
     "transcript",
+    "transcription",
     "captions",
     "subtitles",
     "youtube-transcript",

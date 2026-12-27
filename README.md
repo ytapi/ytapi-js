@@ -1,6 +1,6 @@
 # YTAPI JavaScript client
 
-JavaScript and TypeScript client for [YTAPI](https://ytapi.dev/?utm_source=github&utm_medium=readme): YouTube transcripts, video details, comments, search, channels and playlists over one HTTP API. It works from servers, serverless functions and edge runtimes, where fetching YouTube directly tends to get blocked.
+JavaScript and TypeScript client for [YTAPI](https://ytapi.dev/?utm_source=github&utm_medium=readme): transcripts and AI transcription for YouTube, TikTok, Instagram, X and Facebook, plus YouTube video details, comments, search, channels and playlists over one HTTP API. It works from servers, serverless functions and edge runtimes, where fetching video platforms directly tends to get blocked.
 
 - No runtime dependencies. Node 18+ (tested), and other runtimes with `fetch`, such as Bun, Deno or Cloudflare Workers (pass `apiKey` where there is no `process.env`). ESM and CommonJS.
 - Full TypeScript types, typed errors, automatic retries and async iterators for paging.
@@ -80,9 +80,20 @@ for (const hit of page.items ?? []) console.log(hit.title);
 // Search suggestions are free.
 console.log((await api.getSuggestions("nextjs")).suggestions);
 
-// Check account balance and daily limits (0 credits).
+// Check account balance, AI minutes and daily limits (0 credits).
 const balance = await api.getBalance();
-console.log(balance.tier, balance.credit_balance, balance.daily_quota);
+console.log(balance.tier, balance.credit_balance, balance.ai_transcription);
+
+// Multi-platform & AI transcription (TikTok, Instagram, X, Facebook, or captionless YouTube).
+// Native captions cost 1 credit; AI audio costs 2 credits per started minute on paid packs.
+const job = await api.transcribe("https://www.tiktok.com/@creator/video/1234567890", {
+  mode: "auto",
+  format: "text",
+});
+console.log(job.status, job.result?.source, job.result?.content);
+
+const allowance = await api.getTranscriptionAllowance();
+console.log(allowance.allowance_minutes_remaining, allowance.credits_per_minute);
 
 // Batch: up to 100 transcript or basic_info tasks per job.
 const job = await api.createBatch([

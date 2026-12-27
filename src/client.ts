@@ -35,12 +35,17 @@ import type {
   TrackPolicy,
   Transcript,
   TranscriptFormat,
+  TranscriptionAllowance,
+  TranscriptionFormat,
+  TranscriptionJob,
+  TranscriptionMode,
+  TranscriptionSubmit,
   UploadDate,
   VideoBasicInfo,
   VideoInfo,
 } from "./types.js";
 
-const USER_AGENT = "ytapi-js/0.4.0 (+https://docs.ytapi.dev)";
+const USER_AGENT = "ytapi-js/0.5.0 (+https://docs.ytapi.dev)";
 
 // A v4 UUID for Idempotency-Key. Web Crypto where the runtime has it (Node
 // 19+, Bun, Deno, Workers, browsers); Node 18 has no global crypto, so fall
@@ -308,9 +313,106 @@ export class YTAPI {
     return this.request("GET", "/v1/search/suggestions", { query: { q: query } });
   }
 
-  /** Account credit balance, tier, and free-tier daily quota. Costs 0 credits. */
+  /** Account credit balance, tier, AI minutes, and free-tier daily quota. Costs 0 credits. */
   getBalance(): Promise<BalanceResponse> {
     return this.request("GET", "/v1/balance");
+  }
+
+  /**
+   * Submit a multi-platform or AI audio transcription job (`POST /v1/transcriptions`).
+   *
+   * `video` can be a public video URL (YouTube, TikTok, Instagram, X, Facebook)
+   * or a canonical video ID (`dQw4w9WgXcQ`, `tt:...`, `ig:...`, `x:...`, `fb:...`).
+   * Set `wait: true` to send `Prefer: wait` so fast jobs return `200` immediately.
+   * Sends an `Idempotency-Key` so retries never start a duplicate job.
+   */
+  createTranscription(
+    video: string,
+    options: {
+      mode?: TranscriptionMode;
+      language?: string;
+      format?: TranscriptionFormat;
+      wait?: boolean;
+      idempotencyKey?: string;
+    } = {},
+  ): Promise<TranscriptionJob | TranscriptionSubmit> {
+    const body: Record<string, unknown> = /^https?:\/\//i.test(video)
+      ? { url: video }
+      : { video_id: video };
+    if (options.mode !== undefined) body.mode = options.mode;
+    if (options.language !== undefined) body.language = options.language;
+    if (options.format !== undefined) body.format = options.format;
+    const headers: Record<string, string> = {
+      "Idempotency-Key": options.idempotencyKey ?? randomUUID(),
+    };
+    if (options.wait) headers.Prefer = "wait";
+    return this.request("POST", "/v1/transcriptions", { json: body, headers });
+  }
+
+  /** Status or result of a transcription job. Free. */
+  getTranscription(
+    jobId: string,
+    options: { format?: TranscriptionFormat } = {},
+  ): Promise<TranscriptionJob> {
+    return this.request("GET", `/v1/transcriptions/${seg(jobId)}`, {
+      query: { format: options.format },
+    });
+  }
+
+  /** Poll a transcription job until `succeeded` or `failed`, or `timeoutMs` passes. */
+  async pollTranscription(
+    jobId: string,
+    options: { format?: TranscriptionFormat; intervalMs?: number; timeoutMs?: number } = {},
+  ): Promise<TranscriptionJob> {
+    const intervalMs = options.intervalMs ?? 2_000;
+    const timeoutMs = options.timeoutMs ?? 300_000;
+    const deadline = this.nowImpl() + timeoutMs;
+    for (;;) {
+      const job = await this.getTranscription(jobId, { format: options.format });
+      if (job.status === "succeeded" || job.status === "failed") return job;
+      if (this.nowImpl() >= deadline) {
+        throw new Error(`Transcription ${jobId} still ${String(job.status)} after ${timeoutMs} ms.`);
+      }
+      await this.sleepImpl(intervalMs);
+    }
+  }
+
+  /**
+   * Transcribe a public YouTube, TikTok, Instagram, X or Facebook video and wait
+   * for completion. Sends `Prefer: wait` first and falls back to polling when
+   * the job is still running.
+   */
+  async transcribe(
+    video: string,
+    options: {
+      mode?: TranscriptionMode;
+      language?: string;
+      format?: TranscriptionFormat;
+      intervalMs?: number;
+      timeoutMs?: number;
+      idempotencyKey?: string;
+    } = {},
+  ): Promise<TranscriptionJob> {
+    const submitted = await this.createTranscription(video, {
+      mode: options.mode,
+      language: options.language,
+      format: options.format,
+      wait: true,
+      idempotencyKey: options.idempotencyKey,
+    });
+    if (submitted.status === "succeeded" || submitted.status === "failed") {
+      return submitted as TranscriptionJob;
+    }
+    return this.pollTranscription(submitted.id, {
+      format: options.format,
+      intervalMs: options.intervalMs,
+      timeoutMs: options.timeoutMs,
+    });
+  }
+
+  /** Remaining AI transcription minutes and credit balance. Costs 0 credits. */
+  getTranscriptionAllowance(): Promise<TranscriptionAllowance> {
+    return this.request("GET", "/v1/transcriptions/allowance");
   }
 
   /** Start a batch of up to 100 tasks. Returns the job id; poll it with `pollBatch`. */
