@@ -8,6 +8,7 @@ export {
   YTAPIError,
 } from "./errors.js";
 export type {
+  BalanceAITranscription,
   BalanceDailyQuota,
   BalanceResponse,
   BatchJob,
@@ -38,6 +39,15 @@ export type {
   Suggestions,
   Transcript,
   TranscriptFormat,
+  TranscriptionAllowance,
+  TranscriptionError,
+  TranscriptionFormat,
+  TranscriptionJob,
+  TranscriptionMode,
+  TranscriptionPlatform,
+  TranscriptionResult,
+  TranscriptionStatus,
+  TranscriptionSubmit,
   VideoBasicInfo,
   VideoInfo,
 } from "./types.js";

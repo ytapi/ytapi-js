@@ -561,3 +561,111 @@ test("batch create retries 429 and 5xx", async () => {
   const job = await limited.createBatch([{ type: "transcript", video_id: "abc" }]);
   assert.equal(job.id, "job1");
 });
+
+test("createTranscription sends url or video_id, Prefer: wait and Idempotency-Key", async () => {
+  const seen = [];
+  const api = client(async (url, init) => {
+    seen.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    return jsonResponse(
+      {
+        id: "tr_1",
+        status: "queued",
+        duration_seconds: 0,
+        estimated_credits: 2,
+        poll_url: "/v1/transcriptions/tr_1",
+        platform: "tiktok",
+        mode: "auto",
+        video_id: "tt:123",
+      },
+      202,
+    );
+  });
+
+  await api.createTranscription("https://www.tiktok.com/@a/video/123", {
+    mode: "auto",
+    format: "text",
+    wait: true,
+    idempotencyKey: "k-1",
+  });
+  await api.createTranscription("dQw4w9WgXcQ", { mode: "generate", language: "en" });
+
+  assert.equal(seen[0].url, "https://api.ytapi.dev/v1/transcriptions");
+  assert.deepEqual(seen[0].body, {
+    url: "https://www.tiktok.com/@a/video/123",
+    mode: "auto",
+    format: "text",
+  });
+  assert.equal(seen[0].headers.Prefer, "wait");
+  assert.equal(seen[0].headers["Idempotency-Key"], "k-1");
+
+  assert.deepEqual(seen[1].body, { video_id: "dQw4w9WgXcQ", mode: "generate", language: "en" });
+  assert.equal(seen[1].headers.Prefer, undefined);
+  assert.match(seen[1].headers["Idempotency-Key"], /^[0-9a-f-]{36}$/);
+});
+
+test("transcribe returns immediately on 200 or polls until succeeded", async () => {
+  const fast = client(async () =>
+    jsonResponse({
+      id: "tr_fast",
+      status: "succeeded",
+      video_id: "tt:1",
+      credits_charged: 1,
+      platform: "tiktok",
+      mode: "native",
+      result: { source: "native", content: "hello" },
+    }),
+  );
+  const doneFast = await fast.transcribe("https://www.tiktok.com/@a/video/1", {
+    mode: "native",
+    format: "text",
+  });
+  assert.equal(doneFast.status, "succeeded");
+  assert.equal(doneFast.result?.content, "hello");
+
+  const slept = [];
+  let now = 0;
+  const responses = [
+    jsonResponse({ id: "tr_slow", status: "queued", platform: "instagram", mode: "auto", video_id: "ig:1" }, 202),
+    jsonResponse({ id: "tr_slow", status: "running", platform: "instagram", mode: "auto", video_id: "ig:1", credits_charged: 0 }),
+    jsonResponse({ id: "tr_slow", status: "succeeded", platform: "instagram", mode: "auto", video_id: "ig:1", credits_charged: 2, result: { source: "ai", content: "done" } }),
+  ];
+  const seenUrls = [];
+  const slow = client(
+    async (url) => {
+      seenUrls.push(String(url));
+      return responses.shift();
+    },
+    {
+      slept,
+      now: () => {
+        now += 1000;
+        return now;
+      },
+    },
+  );
+  const doneSlow = await slow.transcribe("https://www.instagram.com/reel/abc/", {
+    format: "text",
+    intervalMs: 1500,
+    timeoutMs: 10_000,
+  });
+  assert.equal(doneSlow.status, "succeeded");
+  assert.equal(doneSlow.credits_charged, 2);
+  assert.deepEqual(slept, [1500]);
+  assert.equal(seenUrls[1], "https://api.ytapi.dev/v1/transcriptions/tr_slow?format=text");
+});
+
+test("getTranscriptionAllowance fetches allowance", async () => {
+  const api = client(async (url) => {
+    assert.equal(String(url), "https://api.ytapi.dev/v1/transcriptions/allowance");
+    return jsonResponse({
+      unlimited: false,
+      allowance_minutes_remaining: 180,
+      allowance_minutes_total: 200,
+      balance_credits: 1500,
+      credits_per_minute: 2,
+    });
+  });
+  const allowance = await api.getTranscriptionAllowance();
+  assert.equal(allowance.allowance_minutes_remaining, 180);
+  assert.equal(allowance.credits_per_minute, 2);
+});
